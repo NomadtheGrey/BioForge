@@ -15,6 +15,29 @@ rather than logic. New modules are born as their own files in
 their domain folder. The incident lessons a maintainer needs
 (frozen closures, heal loops, light pooling) live in
 ReadMeFiles/ENGINEERING_NOTES.md.
+Universal Laws — every language, every platform
+Pinned by Adam, 2026-11-18. These five laws stand above the
+tenets below and above every manifesto in the family: they hold
+in GDScript, TypeScript, or anything else, on any platform. The
+tenets under them are each repo's own scar tissue; these are the
+constitution the scar tissue hangs on.
+
+1. No else. Guard clauses, early returns, flat flow. Every
+   condition states the case it handles, never "the other one."
+2. KISS. The simplest thing that works. Cleverness is a cost,
+   not a flex; a reader should never need to be smart to follow
+   the code, only attentive.
+3. Separation of concerns. Each module owns one concern.
+   Coordinators wire — refs, listeners, sync calls, composition —
+   and do not compute; logic lives in the module that owns it.
+4. DRY. One canonical home for every rule, number, and shape.
+   A second copy is not a convenience; it is a bug waiting for
+   a date.
+5. Comments carry the why. Intent, provenance, status —
+   never a restatement of what the code plainly says.
+
+In this repo: law 1 is Tenet 1 below, in its founding form.
+
 Scope: All Code Generation, Features, Refactoring, and Architecture
 This document defines the strict architectural, style, and performance rules governing all code contributions and refactors in the BioForge codebase. Every developer, agent, and reviewer must adhere strictly to these 10 tenets:
 

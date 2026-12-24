@@ -154,8 +154,46 @@ export function buildCloudEnvelope(record: SavedGameRecord): Record<string, unkn
   };
 }
 
-/** Send one local record up. True when the box took it. */
-export async function cloudPutSave(secret: string, record: SavedGameRecord): Promise<boolean> {
+/** THE COALESCE LAW (2026-12-23, KV audit): the local
+ *  autosave stays 30 s, but the cloud mirror rides it at
+ *  most once per 5 minutes per world. Free-tier KV allows
+ *  1,000 writes/day account-wide and each mirror PUT
+ *  costs 2 (displaced copy + save; the box no longer
+ *  rewrites its index on steady autosave). Uncoalesced,
+ *  one player ate ~285 writes/hour. Manual save, pagehide,
+ *  and a world's first save force an immediate trip; the
+ *  autosave funnel re-offers the freshest record every
+ *  30 s, so no pending-record timer is needed — the gate
+ *  simply lets the first offer past the window through.
+ *  The cloud copy can lag local by up to 5 minutes on a
+ *  crash; local-master law already covers that. The
+ *  Godot mirror carries the same law (saves/cloud_saves.gd). */
+export const MIRROR_COALESCE_MS = 300_000;
+
+/** Last mirror ATTEMPT per slot (epoch ms). Attempt, not
+ *  success: a dead network or a spent quota must not turn
+ *  the 30 s autosave into a 30 s retry drum; manual and
+ *  pagehide force past the gate when it matters. */
+const mirrorAttemptMs = new Map<string, number>();
+
+/** True when this offer may go up now; stamps the attempt
+ *  when it may. A slot with no stamp yet is always due —
+ *  a world's first mirror never waits, forced or not. */
+export function mirrorGate(slot: string, force: boolean, now: number): boolean {
+  const last = mirrorAttemptMs.get(slot) ?? 0;
+  if (!force && last !== 0 && now - last < MIRROR_COALESCE_MS) return false;
+  mirrorAttemptMs.set(slot, now);
+  return true;
+}
+
+/** Send one local record up. True when the box took it;
+ *  false when coalesced (the box did not take this record;
+ *  the funnel's next offer past the window carries a
+ *  fresher one up). `force` jumps the coalesce gate. */
+export async function cloudPutSave(
+  secret: string, record: SavedGameRecord, force = false,
+): Promise<boolean> {
+  if (!mirrorGate(record.id, force, Date.now())) return false;
   const res = await cloudFetch(secret, '/save', {
     method: 'PUT',
     headers: { 'content-type': 'application/json' },

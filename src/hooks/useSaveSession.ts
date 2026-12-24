@@ -239,7 +239,12 @@ export function useSaveSession(deps: SaveSessionDeps) {
   // Writes the current session to its save slot. The two guard clauses
   // are the whole safety story: no save attached → nothing to write;
   // connected as a guest → the world belongs to the host, never save it.
-  const saveNow = useCallback((): void => {
+  // `forceMirror` (manual save / pagehide / first save)
+  // jumps the KV coalesce gate; plain callers (autosave
+  // interval, zone travel) mirror at most once per
+  // 5 minutes per world. The local record is written
+  // every call, gate or no gate.
+  const saveNow = useCallback((forceMirror = false): void => {
     const meta = currentSaveRef.current;
     if (!meta) return;
     if (multiplayerManager.isConnected && !multiplayerManager.isHost) return;
@@ -321,7 +326,7 @@ export function useSaveSession(deps: SaveSessionDeps) {
     // or their own — cloud.
     const cloudSecret = storedPassphrase();
     if (cloudSecret) {
-      void cloudPutSave(cloudSecret, record).then((ok) => {
+      void cloudPutSave(cloudSecret, record, forceMirror).then((ok) => {
         if (ok) noteCloudSyncSuccess();
       });
     }
@@ -338,7 +343,7 @@ export function useSaveSession(deps: SaveSessionDeps) {
   // Autosave on an interval while a world is open.
   useEffect(() => {
     if (!hasStarted) return;
-    const id = setInterval(saveNow, AUTOSAVE_INTERVAL_MS);
+    const id = setInterval(() => saveNow(), AUTOSAVE_INTERVAL_MS);
     return () => clearInterval(id);
   }, [hasStarted, saveNow]);
 
@@ -346,7 +351,9 @@ export function useSaveSession(deps: SaveSessionDeps) {
   // signal — it fires on tab close and navigation, including mobile
   // browsers where beforeunload often never runs.
   useEffect(() => {
-    const onPageHide = () => saveNow();
+    // Pagehide forces the mirror (fire-and-forget, as
+    // before; the gate must not strand the last save).
+    const onPageHide = () => saveNow(true);
     window.addEventListener('pagehide', onPageHide);
     return () => window.removeEventListener('pagehide', onPageHide);
   }, [saveNow]);
@@ -659,7 +666,8 @@ export function useSaveSession(deps: SaveSessionDeps) {
       // commits, so saving in this same tick would snapshot the PREVIOUS
       // world into the new save. Writing it now (50 ms later) means the
       // world exists in the library from minute one.
-      window.setTimeout(() => saveNow(), 50);
+      // Forced mirror: a new world goes up at once.
+      window.setTimeout(() => saveNow(true), 50);
       postNotification('New World Created', `${meta.name} · Seed ${meta.worldSeed} — grown from your seed. Autosaving as you play.`, 'system', '#10b981');
     };
 
@@ -698,7 +706,8 @@ export function useSaveSession(deps: SaveSessionDeps) {
         postNotification('Guest Session', "You are playing in the host's world — only the host can save it.", 'system', '#f59e0b');
         return;
       }
-      saveNow();
+      // Manual save forces the mirror up now (KV law).
+      saveNow(true);
       postNotification('World Saved', `${meta.name} was saved just now.`, 'system', '#10b981');
     };
 
